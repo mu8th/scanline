@@ -4,6 +4,7 @@
     scanline compile program.sl -o program.wasm --simd --stats
     scanline check   program.sl
     scanline fuzz    --count 500
+    scanline bench
     scanline gallery
 
 ``render`` draws a frame, with the reference interpreter or with the compiled
@@ -160,8 +161,9 @@ def cmd_check(args: argparse.Namespace) -> int:
     failures = 0
     for label, options in CONFIGURATIONS.items():
         compiled = compile_checked(checked, options)
+        runner = Runner(compiled)
         start = perf_counter()
-        got = Runner(compiled).render(frame)
+        got = runner.render(frame)
         elapsed = (perf_counter() - start) * 1e3
         same = got == reference
         failures += not same
@@ -189,6 +191,37 @@ def cmd_fuzz(args: argparse.Namespace) -> int:
         if done % 50 == 0 or done == args.count:
             print(f"  {done:>6,} programs, {len(fuzz.BUILDS)} builds each: all identical "
                   f"({perf_counter() - start:.0f} s)")
+    return 0
+
+
+def cmd_bench(args: argparse.Namespace) -> int:
+    """Time three builds of each program on one thread; report the best frame."""
+    from .api import gallery_programs
+    from .runtime import Runner
+
+    width, height = args.size
+    if width % 4:
+        raise SystemExit("the width must be a multiple of 4")
+    builds = {"as written": Options.none(), "optimized": Options(), "SIMD": Options(simd=True)}
+    wanted = set(args.programs)
+    programs = [p for p in gallery_programs() if not wanted or p["id"] in wanted]
+    print(f"{width}x{height}, one thread, best of {args.frames} frames, in milliseconds")
+    print(f"  {'program':<12}" + "".join(f"{label:>13}" for label in builds) + "   speedup")
+    for program in programs:
+        checked = frontend(program["source"], program["id"])
+        frame = Frame(checked, width, height, time=1.0)
+        times = []
+        for options in builds.values():
+            runner = Runner(compile_checked(checked, options))
+            runner.render(frame, 0, 4)  # the first call pays for wasmtime's own compile
+            best = float("inf")
+            for _ in range(args.frames):
+                start = perf_counter()
+                runner.render(frame)
+                best = min(best, perf_counter() - start)
+            times.append(best * 1e3)
+        print(f"  {program['id']:<12}" + "".join(f"{t:>13.1f}" for t in times)
+              + f"   {times[0] / times[-1]:.1f}x")
     return 0
 
 
@@ -246,6 +279,12 @@ def main(argv: list[str] | None = None) -> int:
     fuzz.add_argument("--start", type=int, default=0, help="the first seed")
     fuzz.add_argument("--show", type=int, metavar="SEED", help="print one seed's program")
     fuzz.set_defaults(run=cmd_fuzz)
+
+    bench = commands.add_parser("bench", help="time the bundled programs under wasmtime")
+    bench.add_argument("programs", nargs="*", help="which programs (default: all)")
+    bench.add_argument("--size", type=_size, default=(480, 270), metavar="WxH")
+    bench.add_argument("--frames", type=int, default=12)
+    bench.set_defaults(run=cmd_bench)
 
     gallery = commands.add_parser("gallery", help="list the bundled programs")
     gallery.set_defaults(run=cmd_gallery)

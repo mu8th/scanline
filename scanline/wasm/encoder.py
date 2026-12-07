@@ -14,7 +14,7 @@ construction, the module that runs.
 
 from __future__ import annotations
 
-from struct import pack
+from struct import pack, unpack
 
 I32, F32, V128 = 0x7F, 0x7D, 0x7B
 TYPE_NAMES = {I32: "i32", F32: "f32", V128: "v128"}
@@ -279,8 +279,13 @@ def _text(instr: tuple, fn: Function, module: Module) -> str:
 
 
 def _float(value: float) -> str:
+    """The shortest decimal that names this 32-bit float exactly."""
     if value != value:
         return "nan"
     if value in (float("inf"), float("-inf")):
         return "inf" if value > 0 else "-inf"
-    return repr(value)
+    for digits in range(1, 10):
+        text = f"{value:.{digits}g}"
+        if unpack("<f", pack("<f", float(text)))[0] == value:
+            break
+    return text

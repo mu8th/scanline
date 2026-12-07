@@ -40,11 +40,12 @@ from __future__ import annotations
 
 from itertools import count
 
-from .f32 import bits
+from .f32 import bits, f32
 
 SCALAR_TYPES = ("f32", "i32", "bool")
 VECTOR_OF = {"f32": "f32x4", "i32": "i32x4", "bool": "mask"}
 SCALAR_OF = {v: k for k, v in VECTOR_OF.items()}
+I_VECTOR_TYPES = tuple(SCALAR_OF)
 LANES = 4
 
 _ids = count(1)
@@ -400,16 +401,24 @@ def _literal(value: Const) -> str:
         return "true" if v else "false"
     if value.ty == "f32":
         return _float(v)  # type: ignore[arg-type]
-    if value.ty == "f32x4":
-        return "<" + ", ".join(_float(lane) for lane in v) + ">"  # type: ignore[union-attr]
-    if value.ty in ("i32x4", "mask"):
-        return "<" + ", ".join(str(lane) for lane in v) + ">"  # type: ignore[union-attr]
+    if value.ty in I_VECTOR_TYPES:
+        lanes = [_float(lane) if value.ty == "f32x4" else str(lane).lower()
+                 for lane in v]  # type: ignore[union-attr]
+        if len(set(lanes)) == 1:
+            return f"<{lanes[0]} x{LANES}>"   # the same value in every lane
+        return "<" + ", ".join(lanes) + ">"
     return str(v)
 
 
 def _float(v: float) -> str:
-    text = repr(v)
-    return text if any(c in text for c in ".einf") else text + ".0"
+    """The shortest decimal that names this 32-bit float exactly."""
+    if v != v or v in (float("inf"), float("-inf")):
+        return "nan" if v != v else ("inf" if v > 0 else "-inf")
+    for digits in range(1, 10):
+        text = f"{v:.{digits}g}"
+        if f32(float(text)) == v:
+            break
+    return text if any(c in text for c in ".en") else text + ".0"
 
 
 def dump(fn: Function) -> str:

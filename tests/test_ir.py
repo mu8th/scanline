@@ -97,7 +97,7 @@ def test_simplify_folds_reuses_and_only_applies_exact_identities():
     listing = I.dump(fn)
     assert ops(fn).count("fmul") == 2          # a and b are one multiplication; d is another
     assert "fdiv" not in ops(fn)               # / 4.0 became * 0.25, which is exact
-    assert "0.25" in listing and "56.0" in listing
+    assert "0.25" in listing and "56.0" in listing and "0.5" not in listing.replace("0.25", "")
     assert "fadd p.y, 0.0" in listing          # x + 0.0 is NOT x (it loses -0.0), so it stays
 
 
