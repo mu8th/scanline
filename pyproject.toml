@@ -1,0 +1,31 @@
+[project]
+name = "scanline"
+version = "0.1.0"
+description = "A shading language and an optimizing compiler from it to WebAssembly SIMD"
+readme = "README.md"
+requires-python = ">=3.11"
+license = { text = "MIT" }
+authors = [{ name = "Muath Alsawaier" }]
+dependencies = []
+
+[project.optional-dependencies]
+# wasmtime runs the compiled modules, for the tests and for `scanline render`.
+dev = ["pytest>=8.0", "ruff>=0.6", "wasmtime>=20"]
+run = ["wasmtime>=20"]
+
+[project.scripts]
+scanline = "scanline.cli:main"
+
+[project.urls]
+Repository = "https://github.com/mu8th/scanline"
+
+[tool.setuptools.packages.find]
+include = ["scanline*"]
+
+[tool.setuptools.package-data]
+scanline = ["prelude.sl", "gallery/*.sl"]
+
+[tool.pytest.ini_options]
+pythonpath = ["."]
+testpaths = ["tests"]
+addopts = "-q"
