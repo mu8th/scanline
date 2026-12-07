@@ -1,36 +1,41 @@
 // title: Contours
-// about: A slow field of noise, folded through itself and drawn as lines of equal height.
+// about: A slow field of noise, folded through itself and drawn as the lines of a map.
 
-param scale: f32 = 1.7 in 0.5..5.0;
-param warp: f32 = 1.4 in 0.0..3.0;
-param lines: f32 = 22.0 in 4.0..60.0;
-param speed: f32 = 0.06 in 0.0..0.5;
-param ink: vec3 = vec3(0.78, 0.83, 1.0);
+param scale: f32 = 1.25 in 0.4..4.0;
+param warp: f32 = 1.6 in 0.0..3.0;
+param lines: f32 = 26.0 in 4.0..70.0;
+param speed: f32 = 0.05 in 0.0..0.5;
+param ink: vec3 = vec3(0.74, 0.81, 1.0);
 
-fn field(p: vec2) -> f32 {
+// Three octaves of noise: smooth enough that its contours are clean curves.
+fn hills(p: vec2) -> f32 {
+    0.57 * noise(p) + 0.29 * noise(p * 2.03 + vec2(13.7, 4.1)) + 0.14 * noise(p * 4.1 + vec2(2.9, 31.3))
+}
+
+fn height(p: vec2) -> f32 {
     let drift = vec2(time * speed, time * speed * 0.6);
-    // Warp the domain with the field itself: this is what makes it look like flow.
-    let a = vec2(fbm(p + drift), fbm(p + vec2(5.2, 1.3) - drift));
-    let b = vec2(fbm(p + warp * a + vec2(1.7, 9.2)), fbm(p + warp * a + vec2(8.3, 2.8)));
-    fbm(p + warp * b)
+    // Bend the map with the field itself: this is what makes it look like flow.
+    let a = vec2(hills(p + drift), hills(p + vec2(5.2, 1.3) - drift));
+    let b = vec2(hills(p + warp * a + vec2(1.7, 9.2)), hills(p + warp * a + vec2(8.3, 2.8)));
+    hills(p + warp * b)
 }
 
 fn pixel(p: vec2) -> vec3 {
-    let q = p * scale + mouse * 0.3;
-    let h = field(q);
-    // Distance, in line spacings, to the nearest contour of the height.
+    let q = p * scale + mouse * 0.4;
+    let h = height(q);
+    // How fast the height changes here, measured with two more samples. It
+    // sets how wide a line has to be drawn to look equally thin everywhere.
+    let e = 0.003;
+    let slope = length(vec2(height(q + vec2(e, 0.0)) - h, height(q + vec2(0.0, e)) - h)) / e;
+    let pixel_size = 2.0 * scale / resolution.y;
     let level = h * lines;
-    let near = abs(fract(level) - 0.5);
-    // How fast the height changes here sets how wide a line must be drawn
-    // to look equally thin everywhere.
-    let e = 0.004;
-    let slope = length(vec2(field(q + vec2(e, 0.0)) - h, field(q + vec2(0.0, e)) - h)) / e;
-    let width = lines * slope * 2.2 / resolution.y;
-    let line = 1.0 - smoothstep(0.5 - width * 1.4, 0.5, near + 0.0) ;
-    let stroke = smoothstep(0.5 - width * 1.6, 0.5 - width * 0.2, near);
+    // Distance to the nearest contour, converted from height to pixels.
+    let away = abs(fract(level + 0.5) - 0.5) / (lines * slope * pixel_size + 0.0001);
     // Every fifth line is heavier, as on a map.
-    let major = step(0.8, fract(floor(level + 0.5) * 0.2 + 0.1));
-    let depth = smoothstep(0.25, 0.75, h);
-    let ground = mix(vec3(0.030, 0.040, 0.110), vec3(0.075, 0.100, 0.240), depth);
-    ground + ink * stroke * (0.16 + 0.5 * major) * (0.4 + 0.6 * depth) + vec3(line * 0.0)
+    let index = floor(level + 0.5);
+    let major = step(0.5, 1.0 - abs(mod(index, 5.0)));
+    let stroke = 1.0 - smoothstep(0.35 + 0.75 * major, 1.25 + 0.75 * major, away);
+    let relief = smoothstep(0.25, 0.75, h);
+    let ground = mix(vec3(0.022, 0.030, 0.085), vec3(0.070, 0.095, 0.230), relief);
+    ground + ink * stroke * (0.22 + 0.55 * major) * (0.35 + 0.65 * relief)
 }
