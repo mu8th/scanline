@@ -1,0 +1,65 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    name: Lint and test (Python ${{ matrix.python-version }})
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        python-version: ["3.11", "3.12", "3.13"]
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-python@v6
+        with:
+          python-version: ${{ matrix.python-version }}
+      # The compiler has no dependencies. wasmtime runs the modules it produces,
+      # so the tests can compare them with the reference interpreter.
+      - name: Install pytest, ruff and wasmtime
+        run: python -m pip install "pytest>=8.0" "ruff==0.16.6" "wasmtime>=20"
+      - name: Lint
+        run: ruff check .
+      - name: Test
+        run: python -m pytest
+
+  soak:
+    name: Fuzz 1,500 programs (Python 3.12)
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-python@v6
+        with:
+          python-version: "3.12"
+      - name: Install pytest and wasmtime
+        run: python -m pip install "pytest>=8.0" "wasmtime>=20"
+      - name: Compare every build on generated programs
+        env:
+          SCANLINE_SOAK: "1"
+        run: python -m pytest tests/test_fuzz.py
+
+  no-wasmtime:
+    name: Compiler alone (no wasmtime installed)
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-python@v6
+        with:
+          python-version: "3.12"
+      - name: Install pytest only
+        run: python -m pip install "pytest>=8.0"
+      # Everything up to the IR is checked by the IR interpreter; the tests
+      # that need to execute WebAssembly skip themselves.
+      - name: Test
+        run: python -m pytest
