@@ -191,8 +191,6 @@ def compile_(request: dict) -> dict:
     except CompileError as error:
         response: dict[str, Any] = {"ok": False, "error": error.located(Source(source))}
     else:
-        final = compiled.passes[-1].after if compiled.passes else 0
-        first = compiled.passes[0].before if compiled.passes else final
         response = {
             "ok": True,
             "wasm": base64.b64encode(compiled.wasm).decode("ascii"),
@@ -205,8 +203,8 @@ def compile_(request: dict) -> dict:
                 "characters": len(source),
                 "tokens": len(tokenize(Source(source))) - 1,
                 "functions": len(checked.program.functions),
-                "instructions_lowered": first,
-                "instructions_final": final,
+                "instructions_lowered": compiled.size_lowered,
+                "instructions_final": compiled.size_final,
                 "wasm_bytes": len(compiled.wasm),
             },
             "ms": round(compiled.ms, 2),

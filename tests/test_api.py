@@ -35,6 +35,9 @@ def test_compile_returns_a_module_and_the_record_of_the_passes():
                                  "min": 0.0, "max": 4.0}]
     assert data["passes"][0]["name"] == "inline"
     assert data["stages"]["instructions_lowered"] == data["passes"][0]["before"]
+    plain = call("compile", source=RINGS, options={key: False for key in data["options"]})
+    assert plain["passes"] == []
+    assert plain["stages"]["instructions_final"] == plain["stages"]["instructions_lowered"] > 50
     assert "ir" not in data and "wat" not in data
     assert call("compile", source=RINGS)["cached"] is True
 

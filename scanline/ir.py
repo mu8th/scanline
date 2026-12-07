@@ -297,7 +297,20 @@ def walk(block: Block):
 
 def size(fn: Function) -> int:
     """How many instructions a function has: the unit every pass reports in."""
-    return sum(1 for _ in walk(fn.body))
+    total = 0
+    pending = [fn.body]
+    while pending:  # a loop, not `walk`: this runs after every pass
+        block = pending.pop()
+        total += len(block.instrs)
+        for instr in block.instrs:
+            kind = type(instr)
+            if kind is If:
+                pending.append(instr.then)
+                pending.append(instr.els)
+            elif kind is Loop:
+                pending.append(instr.head)
+                pending.append(instr.body)
+    return total
 
 
 def functions_called(fn: Function) -> list[Function]:

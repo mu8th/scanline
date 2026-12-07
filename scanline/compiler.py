@@ -111,6 +111,9 @@ class Compiled:
     ir_initial: str
     passes: list[PassRecord] = field(default_factory=list)
     ms: float = 0.0
+    #: Instruction counts as lowered and as compiled, across all functions.
+    size_lowered: int = 0
+    size_final: int = 0
 
     @property
     def uniforms(self) -> list[Uniform]:
@@ -132,12 +135,14 @@ def optimize(root: I.Function, options: Options) -> tuple[I.Function, list[PassR
     """Run the enabled passes over ``root``. Returns the final function and the log."""
     log: list[PassRecord] = []
     began = perf_counter()
+    current = _size(root)
 
     def run(name: str, action) -> bool:
-        before = _size(root)
+        nonlocal current
+        before = current
         start = perf_counter()
         changed = bool(action())
-        after = _size(root)
+        after = current = _size(root)
         log.append(PassRecord(name, before, after, (perf_counter() - start) * 1e3))
         if after > MAX_INSTRUCTIONS or perf_counter() - began > MAX_SECONDS:
             raise CompileError(
@@ -159,6 +164,7 @@ def optimize(root: I.Function, options: Options) -> tuple[I.Function, list[PassR
     # Without inlining, each function is optimized on its own.
     targets = [root] if options.inline else I.reachable(root)
 
+    settled = False
     for _ in range(MAX_ROUNDS):
         changed = False
         if options.simplify:
@@ -171,15 +177,17 @@ def optimize(root: I.Function, options: Options) -> tuple[I.Function, list[PassR
         if options.licm:
             changed |= run("licm", lambda: any([licm(t) for t in targets]))
         if not changed:
+            settled = True
             break
-    if options.simplify or options.dce:
+    if (options.simplify or options.dce) and not settled:
+        # Unrolling or hoisting ran last; fold and sweep what it left behind.
         run("cleanup", lambda: any([cleanup(t) for t in targets]))
 
     if options.simd:
-        before = _size(root)
         start = perf_counter()
         vector = vectorize(root)
-        log.append(PassRecord("vectorize", before, I.size(vector),
+        vector_size = I.size(vector)
+        log.append(PassRecord("vectorize", current, vector_size,
                               (perf_counter() - start) * 1e3))
         root = vector
 
@@ -192,10 +200,9 @@ def optimize(root: I.Function, options: Options) -> tuple[I.Function, list[PassR
                 changed |= cleanup(root)
             return changed
 
-        before = _size(root)
         start = perf_counter()
         tidy()
-        log.append(PassRecord("vector cleanup", before, _size(root),
+        log.append(PassRecord("vector cleanup", vector_size, I.size(root),
                               (perf_counter() - start) * 1e3))
     return root, log
 
@@ -208,11 +215,12 @@ def compile_checked(checked: Checked, options: Options | None = None) -> Compile
     pixel = lowering.function(checked.entry)
     root = build_render(pixel, lanes=I.LANES if options.simd else 1)
     initial = I.dump_all(root)
+    lowered = _size(root)
     root, log = optimize(root, options)
     module = codegen.generate(root, trees=options.trees)
     wasm = module.to_bytes()
     return Compiled(checked, options, wasm, module, root, initial, log,
-                    (perf_counter() - start) * 1e3)
+                    (perf_counter() - start) * 1e3, lowered, _size(root))
 
 
 def compile_source(text: str, options: Options | None = None, name: str = "<input>") -> Compiled:
